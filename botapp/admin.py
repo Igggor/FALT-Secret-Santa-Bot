@@ -10,6 +10,51 @@ from . import storage, config
 logger = logging.getLogger(__name__)
 
 
+def _display_name(user):
+    full_name = user.get("full_name")
+    if full_name:
+        return " ".join(str(full_name).split())
+    return " ".join(
+        part for part in (user.get("first_name"), user.get("last_name")) if part
+    ) or "Имя не указано"
+
+
+async def _require_admin(update: Update):
+    message = update.effective_message
+    if message is None:
+        return False
+
+    user = update.effective_user
+    if not config.ADMIN_IDS:
+        await message.reply_text(
+            "Команды администратора отключены: задайте ADMIN_IDS в настройках бота."
+        )
+        return False
+    if user is None or user.id not in config.ADMIN_IDS:
+        await message.reply_text("Эта команда доступна только администраторам.")
+        return False
+    chat = update.effective_chat
+    if chat is None or chat.type != "private":
+        await message.reply_text(
+            "Используйте команды администратора в личном чате с ботом."
+        )
+        return False
+    return True
+
+
+async def _reply_in_chunks(message, text):
+    limit = 3500
+    for start in range(0, len(text), limit):
+        await message.reply_text(text[start : start + limit])
+
+
+def _has_distribution(users, assignments):
+    return bool(assignments) or any(
+        isinstance(user, dict) and user.get("assigned")
+        for user in users.values()
+    )
+
+
 async def distribute(context: ContextTypes.DEFAULT_TYPE):
     """
     Выполняет распределение тайного санты и рассылает сообщения.
@@ -128,10 +173,97 @@ async def distribute(context: ContextTypes.DEFAULT_TYPE):
     return assignments
 
 
+async def users_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await _require_admin(update):
+        return
+
+    message = update.effective_message
+    if message is None:
+        return
+
+    users = storage.load_users()
+    if not users:
+        await message.reply_text("Зарегистрированных участников пока нет.")
+        return
+
+    assignments = storage.load_assignments()
+    distributed = _has_distribution(users, assignments)
+    if distributed:
+        lines = ["Участники и распределение (кто кому дарит):"]
+    else:
+        lines = ["Зарегистрированные участники:"]
+
+    for user_id, user in sorted(users.items(), key=lambda item: _display_name(item[1]).casefold()):
+        name = _display_name(user)
+        if not distributed:
+            lines.append(f"{name} — ID: {user_id}")
+            continue
+
+        recipient_id = assignments.get(user_id)
+        if recipient_id is None:
+            lines.append(f"{name} (ID: {user_id}) — назначение не найдено")
+            continue
+
+        recipient_id = str(recipient_id)
+        recipient = users.get(recipient_id)
+        recipient_name = _display_name(recipient) if recipient else "не найден"
+        lines.append(
+            f"{name} (ID: {user_id}) дарит → "
+            f"{recipient_name} (ID: {recipient_id})"
+        )
+
+    await _reply_in_chunks(message, "\n".join(lines))
+
+
+async def delete_user_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not await _require_admin(update):
+        return
+
+    message = update.effective_message
+    if message is None:
+        return
+
+    if len(context.args) != 1 or not context.args[0].isdigit():
+        await message.reply_text("Использование: /del_user <telegram_id>")
+        return
+
+    users = storage.load_users()
+    assignments = storage.load_assignments()
+    if _has_distribution(users, assignments):
+        await message.reply_text(
+            "Удаление доступно только до распределения. "
+            "После распределения нужно заново согласовать жеребьёвку."
+        )
+        return
+
+    user_id = str(int(context.args[0]))
+    if user_id not in users:
+        await message.reply_text(f"Участник с ID {user_id} не найден.")
+        return
+
+    removed_user = users.pop(user_id)
+    storage.save_users(users)
+    logger.info(
+        "Admin %s deleted participant %s",
+        update.effective_user.id,
+        user_id,
+    )
+    await message.reply_text(
+        f"Участник {_display_name(removed_user)} (ID: {user_id}) удалён."
+    )
+
+
 async def distribute_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """
     Обёртка для запуска распределения вручную через команду /distribute_now
     (так как distribute(context) принимает только один аргумент).
     """
+    if not await _require_admin(update):
+        return
+
+    message = update.effective_message
+    if message is None:
+        return
+
     await distribute(context)
-    await update.message.reply_text("Распределение выполнено вручную.")
+    await message.reply_text("Распределение выполнено вручную.")

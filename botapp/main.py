@@ -64,6 +64,8 @@ def main():
 
     # Команда ручного распределения
     app.add_handler(CommandHandler("distribute_now", admin.distribute_command))
+    app.add_handler(CommandHandler("users", admin.users_command))
+    app.add_handler(CommandHandler("del_user", admin.delete_user_command))
 
     app.add_handler(CommandHandler("help", handlers.help))
 
