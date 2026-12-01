@@ -1,0 +1,12 @@
+services:
+  secret-santa:
+    build: .
+    image: secret-santa-bot:latest
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - bot-data:/app/data
+
+volumes:
+  bot-data:
