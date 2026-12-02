@@ -188,7 +188,7 @@ async def wishes_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     formatted = f"{dt.day} {months[dt.month]} {dt.year}"
 
     await update.message.reply_text(
-        "Вы успешно зарегистрированы на участие в Тайном Санте ФАЛТ 2025! 🎅🧑‍🎄\n"
+        "Вы успешно зарегистрированы на участие в Тайном Санте ФАЛТ 2026! 🎅🧑‍🎄\n"
         "Теперь осталось только дождаться рассылки, в которой вы узнаете, кому будете дарить подарок✨ "
         f"(Ориентировочно {formatted})"
 
